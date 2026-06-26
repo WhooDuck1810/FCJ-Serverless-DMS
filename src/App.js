@@ -15,9 +15,9 @@ import Document from "./component/Document/Document";
 import DocumentDetail from "./component/Document/DocumentDetail";
 //import TableDemo from "./component/Home/TableDemo"
 
-import { Amplify, Auth } from "aws-amplify";
-import awsconfig from "./aws-exports";
-Amplify.configure(awsconfig);
+import { Amplify } from "aws-amplify";
+import outputs from "../amplify_outputs.json";
+Amplify.configure(outputs);
 
 function App() {
   // Get element menu-toggle and col-menu

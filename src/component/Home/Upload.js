@@ -98,11 +98,11 @@ function Upload(props) {
         })
 
         // Write document information to DynamoDB
-        const response = await axios({
-          method: "post",
-          url: `${APP_API_URL}/docs`,
-          data: files[i],
-        });
+        // const response = await axios({
+        //   method: "post",
+        //   url: `${APP_API_URL}/docs`,
+        //   data: files[i],
+        // });
 
         totalSizeFile += fileData[i].size;
         totalUploadedFiles += 1;
@@ -111,14 +111,14 @@ function Upload(props) {
       alert("Error occured while upload the documents");
     } finally {
       // Write general information to DynamoDB
-      const response = await axios({
-        method: "post",
-        url: `${APP_API_URL}/docs/${user.id}/gen`,
-        data: {
-          size: totalSizeFile,
-          amount: totalUploadedFiles
-        },
-      });
+      // const response = await axios({
+      //   method: "post",
+      //   url: `${APP_API_URL}/docs/${user.id}/gen`,
+      //   data: {
+      //     size: totalSizeFile,
+      //     amount: totalUploadedFiles
+      //   },
+      // });
     }
     setFiles([]);
     // When you finish uploading, all items should be removed from the upload list
