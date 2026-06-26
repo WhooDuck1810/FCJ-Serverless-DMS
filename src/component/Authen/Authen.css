@@ -14,3 +14,7 @@
     display: none;
 }
 
+.check-data.active {
+    display: block;
+}
+

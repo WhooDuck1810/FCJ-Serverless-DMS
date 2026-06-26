@@ -25,20 +25,22 @@ function Resgister() {
 
     try {
       const { user } = await Auth.signUp({
-        username: unm,
+        username: email,
         password: pwd,
         attributes: {
           email,
+          preferred_username: unm,
         },
       });
+      warning.current.classList.remove("active");
       setIsRegister(true);
     } catch (error) {
       console.log(error);
+      warning.current.classList.add("active");
       if (error["code"] === "UsernameExistsException") {
-        if (warning.current.classList[1] !== "active") {
-          warning.current.classList.toggle("active");
-        }
         setWarningStatus("Username already exists");
+      } else {
+        setWarningStatus(error.message || "Sign up failed");
       }
     }
   };
@@ -72,9 +74,7 @@ function Resgister() {
     }
 
     if (warningCheck.length !== 0) {
-      if (warning.current.classList[1] !== "active") {
-        warning.current.classList.toggle("active");
-      }
+      warning.current.classList.add("active");
       setWarningStatus(warningCheck);
       return false;
     }

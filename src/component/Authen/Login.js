@@ -28,7 +28,7 @@ function Login(props) {
       const session = await Auth.currentSession();
       console.log("Session: ", session);
       const userInfor = {
-        username: session.idToken.payload["cognito:username"],
+        username: session.idToken.payload["preferred_username"] || session.idToken.payload["cognito:username"],
         id: session.idToken.payload["sub"],
         identityId: user.identityId
       };
@@ -47,14 +47,14 @@ function Login(props) {
           <span className="text-header">Login</span>
           <div className="mb-3 mt-3">
             <label className="text-normal" htmlFor="email">
-              Username
+              Email
             </label>
             <br />
             <input
               type="email"
               className="text-normal text-black"
               id="email"
-              placeholder="Enter username"
+              placeholder="Enter email"
               name="email"
               onChange={(e) => setUnm(e.target.value)}
               value={unm}

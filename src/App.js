@@ -15,9 +15,17 @@ import Document from "./component/Document/Document";
 import DocumentDetail from "./component/Document/DocumentDetail";
 //import TableDemo from "./component/Home/TableDemo"
 
-import { Amplify } from "aws-amplify";
-import outputs from "../amplify_outputs.json";
-Amplify.configure(outputs);
+import { Amplify, Auth } from "aws-amplify";
+import outputs from "./amplify_outputs.json";
+
+Amplify.configure({
+  Auth: {
+    region: outputs.auth.aws_region,
+    userPoolId: outputs.auth.user_pool_id,
+    userPoolWebClientId: outputs.auth.user_pool_client_id,
+    identityPoolId: outputs.auth.identity_pool_id,
+  }
+});
 
 function App() {
   // Get element menu-toggle and col-menu
@@ -43,7 +51,7 @@ function App() {
     Auth.currentSession()
       .then((data) => {
         setCheckAuthen(true)
-        signinedUser.username = data.idToken.payload["cognito:username"]
+        signinedUser.username = data.idToken.payload["preferred_username"] || data.idToken.payload["cognito:username"]
         signinedUser.id       = data.idToken.payload["sub"]
       })
       .catch((err) => {return});
