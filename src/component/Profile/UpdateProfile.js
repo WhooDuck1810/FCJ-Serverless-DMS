@@ -1,106 +1,110 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useLocation } from "react-router-dom";
-import { Auth } from "aws-amplify";
+import {
+  confirmUserAttribute,
+  fetchUserAttributes,
+  updatePassword,
+  updateUserAttribute,
+} from "aws-amplify/auth";
 import "./MyProfile.css";
 import {checkValidPwd} from "../../constant";
 
 function UpdateProfile(props) {
-  const location = useLocation();
-  const myProfile = location.state;
-  const [newEmail, setNewEmail] = useState(myProfile.email);
+  const { user } = props;
+  const [email, setEmail] = useState("");
+  const [newEmail, setNewEmail] = useState("");
   const [newPwd, setNewPwd] = useState("");
   const [oldPwd, setOldPwd] = useState("");
   const [confirmPwd, setConfirmPwd] = useState("");
+  // A new email is only used after the code sent to it is entered here
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [code, setCode] = useState("");
   const [warningStatus, setWarningStatus] = useState("");
-  const warning = useRef(null);
   const navigate = useNavigate()
+
+  useEffect(() => {
+    fetchUserAttributes()
+      .then((attributes) => {
+        setEmail(attributes.email);
+        setNewEmail(attributes.email);
+      })
+      .catch(() => alert("Error occured while load the profile"));
+  }, []);
 
   const backPage = () => {
     navigate("/profile");
   }
 
-  const updateProfile = async () => {
-    const user = await Auth.currentAuthenticatedUser();
-    const updatePwsResult = await updatePassword(user)
-    const updateEmailResult = await updateEmail(user)
-    if ( updatePwsResult === 2 || updateEmailResult === 2){
-      //alert("Please fill in all the information");
+  // Returns what is wrong with the form, or "" when it can be sent
+  const checkInputData = (isNewPwd, isNewEmail) => {
+    if (!newEmail) {
+      return "Email cannot be empty";
     }
-    else if( updatePwsResult === 0 ) {
-      alert("Update password fail");
+    if (!isNewPwd && !isNewEmail) {
+      return "Please enter a new email or a new password";
     }
-    else if (updateEmailResult === 0) {
-      alert("Update email fail");
+    if (isNewPwd && !(oldPwd && newPwd && confirmPwd)) {
+      return "Please fill in all the information";
     }
-    else {
-      alert("Update profile successful");
-      if (warningStatus) {
-        warning.current.classList.remove("active");
-        setWarningStatus("");
-      }
-
+    if (newPwd !== confirmPwd) {
+      return "New password and Confirm password aren't matching";
     }
-    return;
+    return isNewPwd ? checkValidPwd(newPwd) : "";
   };
 
-  const updatePassword = async (user) => {
-    if (oldPwd && newPwd && confirmPwd) {
-      if ( newPwd === confirmPwd) {
-        const checkResult = checkValidPwd(newPwd);
-        if (checkResult.length === 0) {
-          try {
-            await Auth.changePassword(user, oldPwd, newPwd);
-            return 1;
-          } catch (error) {
-            console.log(error);
-            return 0;
-          }
-        } else {
-          if (!warningStatus) {
-            warning.current.classList.toggle("active");
-          }
-          setWarningStatus(checkResult);
-          return 2;
-        }
-      }
-      else {
-        if (!warningStatus) {
-          warning.current.classList.toggle("active");
-        }
-        setWarningStatus("New password and Confirm password aren't matching");
-        return 2;
-      }
-    }
-    else {
-      if (!warningStatus) {
-        warning.current.classList.toggle("active");
-      }
-      setWarningStatus("Please fill in all the information");
-      return 2
-    };
-  }
+  const updateProfile = async () => {
+    const isNewPwd = Boolean(oldPwd || newPwd || confirmPwd);
+    const isNewEmail = newEmail !== email;
+    const warningCheck = checkInputData(isNewPwd, isNewEmail);
+    setWarningStatus(warningCheck);
+    if (warningCheck) return;
 
-  const updateEmail = async (user) => {
-    if (!newEmail) {
-      if (!warningStatus) {
-        warning.current.classList.toggle("active");
-      }
-      setWarningStatus("Email cannot be empty");
-      return 2;
-    }
-    if (newEmail !== myProfile.email) {
+    if (isNewPwd) {
       try {
-        await Auth.updateUserAttributes(user, {
-          email: newEmail,
-        });
-        return 1;
+        await updatePassword({ oldPassword: oldPwd, newPassword: newPwd });
       } catch (error) {
-        console.log(error);
-        return 0;
+        alert(`Update password fail. ${error.message}`);
+        return;
       }
-    } else return 1;
-  }
+      setOldPwd("");
+      setNewPwd("");
+      setConfirmPwd("");
+    }
+
+    if (isNewEmail) {
+      try {
+        const { nextStep } = await updateUserAttribute({
+          userAttribute: { attributeKey: "email", value: newEmail },
+        });
+        if (nextStep.updateAttributeStep === "CONFIRM_ATTRIBUTE_WITH_CODE") {
+          setIsVerifying(true);
+          return;
+        }
+      } catch (error) {
+        alert(`Update email fail. ${error.message}`);
+        return;
+      }
+      setEmail(newEmail);
+    }
+    alert("Update profile successful");
+  };
+
+  const verifyEmail = async () => {
+    try {
+      await confirmUserAttribute({
+        userAttributeKey: "email",
+        confirmationCode: code,
+      });
+    } catch (error) {
+      alert(`Verify fail! ${error.message}`);
+      return;
+    }
+    setEmail(newEmail);
+    setIsVerifying(false);
+    setCode("");
+    alert("Update profile successful");
+  };
+
   return (
     <div className="upload-body">
       <div className="title content-header">Update Profile</div>
@@ -111,52 +115,83 @@ function UpdateProfile(props) {
               User name
             </label>
             <br />
-            <span className="text-normal text-line">{myProfile.name}</span>
+            <span className="text-normal text-line">{user.username}</span>
           </div>
-          <div className="infor-item">
-            <label className="text-normal text-line text-black">Email</label>
-            <br />
-            <input
-              className="text-normal text-line input-short"
-              onChange={(e) => setNewEmail(e.target.value)}
-              defaultValue={myProfile.email}
-            ></input>
-          </div>
-          <div className="infor-item">
-            <label className="text-normal text-line text-black">
-              Old Password
-            </label>
-            <br />
-            <input
-              type="password"
-              className="text-normal text-line input-short"
-              placeholder="••••••••"
-              onChange={(e) => setOldPwd(e.target.value)}
-            ></input>
-          </div>
-          <div className="infor-item">
-            <label className="text-normal text-line text-black">
-              New password
-            </label>
-            <br />
-            <input
-              type="password"
-              className="text-normal text-line input-short"
-              onChange={(e) => setNewPwd(e.target.value)}
-            ></input>
-          </div>
-          <div className="infor-item">
-            <label className="text-normal text-line text-black">
-              Confirm password
-            </label>
-            <br />
-            <input
-              type="password"
-              className="text-normal text-line input-short"
-              onChange={(e) => setConfirmPwd(e.target.value)}
-            ></input>
-          </div>
-          <div className="check-data" ref={warning}>
+          {isVerifying && (
+            <div className="infor-item">
+              <label className="text-normal text-line text-black" htmlFor="code">
+                Verify code
+              </label>
+              <br />
+              <input
+                id="code"
+                className="text-normal text-line input-short"
+                onChange={(e) => setCode(e.target.value)}
+                value={code}
+              ></input>
+              <br />
+              <label className="text-yellow">
+                Note: Get code from {newEmail} and enter it.
+              </label>
+            </div>
+          )}
+          {!isVerifying && (
+            <>
+              <div className="infor-item">
+                <label className="text-normal text-line text-black" htmlFor="email">
+                  Email
+                </label>
+                <br />
+                <input
+                  id="email"
+                  className="text-normal text-line input-short"
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  value={newEmail}
+                ></input>
+              </div>
+              <div className="infor-item">
+                <label className="text-normal text-line text-black" htmlFor="oldPwd">
+                  Old Password
+                </label>
+                <br />
+                <input
+                  id="oldPwd"
+                  type="password"
+                  className="text-normal text-line input-short"
+                  placeholder="••••••••"
+                  onChange={(e) => setOldPwd(e.target.value)}
+                  value={oldPwd}
+                ></input>
+              </div>
+              <div className="infor-item">
+                <label className="text-normal text-line text-black" htmlFor="newPwd">
+                  New password
+                </label>
+                <br />
+                <input
+                  id="newPwd"
+                  type="password"
+                  className="text-normal text-line input-short"
+                  onChange={(e) => setNewPwd(e.target.value)}
+                  value={newPwd}
+                ></input>
+              </div>
+              <div className="infor-item">
+                <label className="text-normal text-line text-black" htmlFor="confirmPwd">
+                  Confirm password
+                </label>
+                <br />
+                <input
+                  id="confirmPwd"
+                  type="password"
+                  className="text-normal text-line input-short"
+                  onChange={(e) => setConfirmPwd(e.target.value)}
+                  value={confirmPwd}
+                ></input>
+              </div>
+            </>
+          )}
+          <div className={warningStatus ? "check-data active" : "check-data"}>
             <i className="fa-solid fa-triangle-exclamation text-red"></i>
             &nbsp;&nbsp;
             <label className="text-red">{warningStatus}</label>
@@ -175,9 +210,9 @@ function UpdateProfile(props) {
         <button
           type="button"
           className="btn btn-blue text-normal"
-          onClick={updateProfile}
+          onClick={isVerifying ? verifyEmail : updateProfile}
         >
-          Update
+          {isVerifying ? "Submit" : "Update"}
         </button>
       </div>
     </div>
