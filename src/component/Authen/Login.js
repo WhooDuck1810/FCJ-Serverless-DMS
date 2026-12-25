@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { NavLink, Link } from "react-router-dom";
-import { Auth } from "aws-amplify";
+import { resendSignUpCode, signIn } from "aws-amplify/auth";
+import { getSignedInUser } from "../../common/user";
 
 import "./Authen.css";
 
@@ -17,27 +17,27 @@ function Login(props) {
   const redirectSignUpPage = () => {
     navigate("/signup");
   }
-  async function signIn(event) {
+  async function handleSignIn(event) {
     event.preventDefault();
     try {
-      await Auth.signIn(unm, pwd);
-      const user =  await Auth.currentUserCredentials()
-      console.log("User ", user);
+      const { isSignedIn, nextStep } = await signIn({
+        username: unm,
+        password: pwd,
+      });
+      if (nextStep.signInStep === "CONFIRM_SIGN_UP") {
+        // The account exists but the code from the email was never entered
+        await resendSignUpCode({ username: unm });
+        navigate("/signup", { state: { email: unm } });
+        return;
+      }
+      if (!isSignedIn) {
+        throw new Error(`${nextStep.signInStep} is not supported`);
+      }
+      setCurrentUser(await getSignedInUser());
       setCheckAuthen(true);
-
-      const session = await Auth.currentSession();
-      console.log("Session: ", session);
-      const userInfor = {
-        username: session.idToken.payload["preferred_username"] || session.idToken.payload["cognito:username"],
-        id: session.idToken.payload["sub"],
-        identityId: user.identityId
-      };
-      setCurrentUser(userInfor);
       redirectPage();
     } catch (error) {
-      console.log("Sign in fail: ", error);
-      alert("Sign in fail");
-      return;
+      alert(`Sign in fail. ${error.message}`);
     }
   }
   return (
@@ -90,7 +90,7 @@ function Login(props) {
               Sign up
             </button>
             &nbsp;&nbsp;
-            <button type="button" className="btn btn-blue text-normal" onClick={signIn}>
+            <button type="button" className="btn btn-blue text-normal" onClick={handleSignIn}>
               Sign in
             </button>
           </div>

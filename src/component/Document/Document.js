@@ -1,96 +1,53 @@
-import React, { useEffect, useState, useRef } from "react";
-import { APP_API_URL, downloadFile } from "../../constant";
-import axios from "axios";
-import { Storage } from "aws-amplify";
+import React, { useCallback, useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  countDocuments,
+  deleteDocument,
+  listDocuments,
+} from "../../common/documents";
 import DocumentTable from "./DocumentTable";
 import SearchResultTable from "./SearchResultTable";
 
 // import "./MyProfile.css";
 
 function Document(props) {
-  const { user, genInfor, setGenInfor } = props;
+  const { setGenInfor } = props;
   const [docs, setDocs] = useState([]);
+  const [message, setMessage] = useState("Loading...");
   const [mod, setMod] = useState(0); // different 1 is normal mod, 1 is selecting mod
   const [deleteList, setDeleteList] = useState([]);
+  const [isDeleting, setIsDeleting] = useState(false);
   const navigate = useNavigate();
   const deleteEl = useRef(null);
   const selectEl = useRef(null);
-  const fieldTrans = {
-    name: "file.S",
-    tag: "tag.S",
-    type: "type.S",
-  };
   const [keyword, setKeyword] = useState("");
-  const [attribute, setAttribute] = useState("name");
-  const [searchResult, setSearchResult] = useState([]);
+  const [attribute, setAttribute] = useState("file");
+
+  const loadDocs = useCallback(async () => {
+    try {
+      const result = await listDocuments();
+      setDocs(result);
+      setGenInfor(countDocuments(result));
+      setMessage("No file exists");
+    } catch {
+      setMessage("Error occured while load the documents");
+    }
+  }, [setGenInfor]);
+
   useEffect(() => {
     loadDocs();
-  }, []);
+  }, [loadDocs]);
 
   const redirectPage = () => {
     navigate("/upload");
   };
 
-  var timer = 0;
-  // const attribute = useRef(null);
-  useEffect(() => {
-    if (keyword) {
-      search(keyword);
-    }
-  }, [attribute]);
-
-  const searchDocs = (event) => {
-    clearTimeout(timer);
-    // if (searchEl.current.classList[1] === "non-active") {
-    //   welcome.current.classList.toggle("non-active");
-    //   searchEl.current.classList.remove("non-active");
-    // }
-    setKeyword(event.target.value);
-    timer = setTimeout(() => search(event.target.value), 250);
-  };
-
-  async function search(key) {
-    const params = {
-      key: key,
-      field: fieldTrans[attribute],
-    };
-    console.log("params: ", params);
-    try {
-      // Search document follow attribute
-      const response = await axios({
-        method: "get",
-        url: `${APP_API_URL}/docs/${user.id}/search`,
-        params: params,
-      });
-      console.log("Search successful: ", response);
-      setSearchResult(response.data.hits.hits);
-    } catch {
-      alert("Error occured while search the documents");
-    }
-    // setSearchResult([
-    //   {
-    //     file: "AndroidCookBook.jpeg",
-    //     modified: "17/04/2023",
-    //     type: "jpeg",
-    //     size: "78.07KB",
-    //     tag: "",
-    //   },
-    // ]);
-  }
-
-  const loadDocs = () => {
-    axios({
-      method: "get",
-      url: `${APP_API_URL}/docs/${user.id}`,
-    })
-      .then((res) => {
-        setDocs(res.data);
-      })
-      .catch((err) => {
-        console.log(err);
-      });
-  };
+  // Search document follow attribute. All documents are already here, so there
+  // is no need to ask the server again.
+  const searchKey = keyword.trim().toLowerCase();
+  const searchResult = docs.filter((doc) =>
+    (doc[attribute] || "").toLowerCase().includes(searchKey)
+  );
 
   useEffect(() => {
     if (mod === 1) {
@@ -103,74 +60,45 @@ function Document(props) {
     }
   }, [mod]);
 
-  const checkedDoc = (index, doc, event) => {
-    let isChecked = event.target.checked;
-    let currentList = deleteList;
-
-    if (!isChecked) {
-      currentList.splice(index, 1);
-    } else {
-      currentList.splice(index, 0, doc);
-    }
-    console.log("currentList ", currentList);
-    setDeleteList(currentList);
+  const checkedDoc = (doc, event) => {
+    const isChecked = event.target.checked;
+    setDeleteList((list) =>
+      isChecked ? [...list, doc] : list.filter((item) => item.id !== doc.id)
+    );
   };
 
-  const navigateToDetailPage = (index) => {
+  const navigateToDetailPage = (doc) => {
     if (mod === 1) return;
-    const docItem = docs[index];
-    navigate(`detail/${docItem.file}`, { state: docItem });
+    navigate(`detail/${doc.id}`);
+  };
+
+  const finishSelecting = () => {
+    setDeleteList([]);
+    setMod(2);
   };
 
   const deleteDocs = async (e) => {
     e.preventDefault();
-    window.confirm("Are you sure you wish to delete that files?")
-      ? onConfirm("confirm")
-      : onCancel("cancel");
-  };
-
-  const onCancel = () => {
-    return;
+    if (
+      deleteList.length !== 0 &&
+      window.confirm("Are you sure you wish to delete that files?")
+    ) {
+      await onConfirm();
+    }
   };
 
   const onConfirm = async () => {
-    let totalSizeFile = genInfor.size;
-    let totalUploadedFiles = genInfor.amount;
-    for (let i = 0; i < deleteList.length; i++) {
-      try {
-        await Storage.remove(deleteList[i].file, { level: "protected" });
-
-        await axios({
-          method: "delete",
-          url: `${APP_API_URL}/docs/${user.id}`,
-          params: {
-            file: deleteList[i].file,
-          },
-        });
-        totalSizeFile -= deleteList[i].size;
-        totalUploadedFiles -= 1;
-      } catch {
-        alert("Error occured while delete the documents");
-        break;
+    setIsDeleting(true);
+    try {
+      for (const doc of deleteList) {
+        await deleteDocument(doc);
       }
+    } catch {
+      alert("Error occured while delete the documents");
     }
-
-    const response = await axios({
-      method: "post",
-      url: `${APP_API_URL}/docs/${user.id}/gen`,
-      data: {
-        size: totalSizeFile,
-        amount: totalUploadedFiles,
-      },
-    });
-
-    setDeleteList([]);
-    setMod(2);
-    setGenInfor({
-      size: totalSizeFile,
-      amount: totalUploadedFiles,
-    });
-    loadDocs();
+    await loadDocs();
+    setIsDeleting(false);
+    finishSelecting();
   };
   return (
     <div className="upload-body">
@@ -182,7 +110,8 @@ function Document(props) {
             <input
               className="text-normal"
               placeholder="Search..."
-              onKeyUp={searchDocs}
+              onChange={(e) => setKeyword(e.target.value)}
+              value={keyword}
             ></input>
             <i
               className="fa-solid fa-magnifying-glass"
@@ -195,13 +124,13 @@ function Document(props) {
                     className="check-input"
                     type="radio"
                     name="flexRadioDefault"
-                    id="name"
+                    id="file"
                     value="Name"
                     defaultChecked
                     onChange={(e) => setAttribute(e.target.id)}
                   />
                   &nbsp;&nbsp;
-                  <label className="text-normal">Name</label>
+                  <label className="text-normal" htmlFor="file">Name</label>
                 </div>
                 <div className="attribute-item">
                   <input
@@ -213,7 +142,7 @@ function Document(props) {
                     onChange={(e) => setAttribute(e.target.id)}
                   />
                   &nbsp;&nbsp;
-                  <label className="text-normal">Type</label>
+                  <label className="text-normal" htmlFor="type">Type</label>
                 </div>
               </div>
               <div className="col-5">
@@ -227,7 +156,7 @@ function Document(props) {
                     onChange={(e) => setAttribute(e.target.id)}
                   />
                   &nbsp;&nbsp;
-                  <label className="text-normal">Tag</label>
+                  <label className="text-normal" htmlFor="tag">Tag</label>
                 </div>
               </div>
             </div>
@@ -258,6 +187,7 @@ function Document(props) {
             type="button"
             className="btn btn-outline-secondary btn-gray text-normal"
             onClick={deleteDocs}
+            disabled={isDeleting}
           >
             <i className="fa-solid fa-trash"></i>
             &nbsp;Delete
@@ -266,90 +196,33 @@ function Document(props) {
           <button
             type="button"
             className="btn btn-outline-secondary btn-gray text-normal"
-            onClick={() => setMod(2)}
+            onClick={finishSelecting}
+            disabled={isDeleting}
           >
             <i className="fa-sharp fa-regular fa-circle-check"></i>
             &nbsp;Done
           </button>
         </div>
-        {!keyword && (
+        {!searchKey && (
           <DocumentTable
             data={docs}
-            user={user}
             mod={mod}
-            message="No file exists"
+            message={message}
+            deleteList={deleteList}
             checkedDoc={checkedDoc}
             navigateToDetailPage={navigateToDetailPage}
           ></DocumentTable>
         )}
-        {keyword && (
+        {searchKey && (
           <SearchResultTable
             data={searchResult}
-            user={user}
             mod={mod}
             message="Files not found"
+            deleteList={deleteList}
             checkedDoc={checkedDoc}
             navigateToDetailPage={navigateToDetailPage}
           ></SearchResultTable>
         )}
-
-        {/* <div className="pt-3">
-          <div className="row table-title text-normal text-black pt-70 pb-70">
-            <div className="col-11 row">
-              <div className="col-3">Title</div>
-              <div className="col-2 bleft">Modified</div>
-              <div className="col-2 bleft">Type</div>
-              <div className="col-1 bleft">Size</div>
-              <div className="col bleft">Tag</div>
-            </div>
-          </div>
-          <div className="document-table">
-            {!keyword &&
-              docs.length !== 0 &&
-              docs.map((doc, index) => (
-                <div
-                  className="row table-body text-normal pt-25 pb-25 mt-2"
-                  key={index}
-                >
-                  <div
-                    className="col-11 row"
-                    onClick={() => navigateToDetailPage(index)}
-                  >
-                    <div className="col-3 hidden-long">
-                      <input
-                        className={mod !== 1 ? "non-active" : ""}
-                        type="checkbox"
-                        style={{ width: "10%" }}
-                        onChange={(event) => checkedDoc(index, doc, event)}
-                      />
-                      {doc.file}
-                    </div>
-                    <div className="col-2">{doc.modified}</div>
-                    <div className="col-2 hidden-long">{doc.type}</div>
-                    <div className="col-1">{doc.size}</div>
-                    <div className="col-3 hidden-long">{doc.tag}</div>
-                  </div>
-                  <div className="col">
-                    <div className="col down-icon">
-                      <i
-                        className="fa-sharp fa-solid fa-circle-down"
-                        onClick={() =>
-                          downloadFile(doc.file, doc.path, user.identityId)
-                        }
-                      ></i>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            {!keyword && docs.length === 0 && <div className="text-normal" style={{ textAlign: "center" }}>
-              No file exists
-              </div>}
-            
-            {keyword && <div className="text-normal" style={{ textAlign: "center" }}>
-              
-            </div>}
-          </div>
-        </div> */}
       </div>
     </div>
   );

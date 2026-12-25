@@ -1,14 +1,15 @@
-import React, { useEffect, useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
-import { NavLink, Link } from "react-router-dom";
-
-import { Auth } from "aws-amplify";
+import React, { useState, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { confirmSignUp, signUp } from "aws-amplify/auth";
+import { checkValidPwd } from "../../constant";
 
 function Resgister() {
-  const [isRegister, setIsRegister] = useState(false);
+  // The login page sends people here who still have to enter their code
+  const unconfirmedEmail = useLocation().state?.email;
+  const [isRegister, setIsRegister] = useState(Boolean(unconfirmedEmail));
   const [warningStatus, setWarningStatus] = useState("");
   const [unm, setUnm] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(unconfirmedEmail || "");
   const [pwd, setPwd] = useState("");
   const [code, setCode] = useState("");
   const navigate = useNavigate();
@@ -18,27 +19,28 @@ function Resgister() {
     navigate("/signin");
   };
 
-  const signUp = async (event) => {
+  const handleSignUp = async (event) => {
     event.preventDefault();
     const checkInputResult = checkInputData();
     if (!checkInputResult) return;
 
     try {
-      const { user } = await Auth.signUp({
+      await signUp({
         username: email,
         password: pwd,
-        attributes: {
-          email,
-          preferred_username: unm,
+        options: {
+          userAttributes: {
+            email,
+            preferred_username: unm,
+          },
         },
       });
       warning.current.classList.remove("active");
       setIsRegister(true);
     } catch (error) {
-      console.log(error);
       warning.current.classList.add("active");
-      if (error["code"] === "UsernameExistsException") {
-        setWarningStatus("Username already exists");
+      if (error.name === "UsernameExistsException") {
+        setWarningStatus("Email already exists");
       } else {
         setWarningStatus(error.message || "Sign up failed");
       }
@@ -46,31 +48,10 @@ function Resgister() {
   };
 
   const checkInputData = () => {
-    let warningCheck = "";
-    const umnLeg = unm.length;
-    const emailLeg = email.length;
-    const pwdLeg = pwd.length;
-    const uppercaseRegExp = /(?=.*?[A-Z])/;
-    const lowercaseRegExp = /(?=.*?[a-z])/;
-    const digitsRegExp = /(?=.*?[0-9])/;
-    const minLengthRegExp = /.{8,}/;
-    const uppercasePassword = uppercaseRegExp.test(pwd);
-    const lowercasePassword = lowercaseRegExp.test(pwd);
-    const digitsPassword = digitsRegExp.test(pwd);
-    const minLengthPassword = minLengthRegExp.test(pwd);
+    let warningCheck = checkValidPwd(pwd);
 
-    if (umnLeg === 0 || emailLeg === 0 || pwdLeg === 0) {
+    if (unm.length === 0 || email.length === 0 || pwd.length === 0) {
       warningCheck = "Username, email and password can't blank";
-    }
-
-    if (!uppercasePassword) {
-      warningCheck = "At least one Uppercase";
-    } else if (!lowercasePassword) {
-      warningCheck = "At least one Lowercase";
-    } else if (!digitsPassword) {
-      warningCheck = "At least one digit";
-    } else if (!minLengthPassword) {
-      warningCheck = "At least minumum 8 characters";
     }
 
     if (warningCheck.length !== 0) {
@@ -81,7 +62,7 @@ function Resgister() {
     return true;
   };
 
-  async function confirmSignUp(e) {
+  async function handleConfirmSignUp(e) {
     e.preventDefault();
     if (!code || code.length < 6) {
       alert("Please enter code again");
@@ -89,10 +70,10 @@ function Resgister() {
     }
 
     try {
-      await Auth.confirmSignUp(unm, code);
+      // The account is created with the email, not with the username
+      await confirmSignUp({ username: email, confirmationCode: code });
     } catch (error) {
-      console.log("error confirming sign up", error);
-      alert("Verify fail!");
+      alert(`Verify fail! ${error.message}`);
       return;
     }
     redirectPage();
@@ -105,7 +86,7 @@ function Resgister() {
           <div className="col-md-7">
             <span className="text-header">Register</span>
             <div className="mb-3 mt-3">
-              <label className="text-normal" htmlFor="email">
+              <label className="text-normal" htmlFor="unm">
                 Username
               </label>
               <br />
@@ -113,13 +94,13 @@ function Resgister() {
                 className="text-normal text-black"
                 id="unm"
                 placeholder="Enter username"
-                name="email"
+                name="unm"
                 onChange={(e) => setUnm(e.target.value)}
                 value={unm}
               />
             </div>
             <div className="mb-3">
-              <label className="text-normal" htmlFor="pwd">
+              <label className="text-normal" htmlFor="email">
                 Email
               </label>
               <br />
@@ -128,7 +109,7 @@ function Resgister() {
                 className="text-normal text-black"
                 id="email"
                 placeholder="Enter email"
-                name="pswd"
+                name="email"
                 onChange={(e) => setEmail(e.target.value)}
                 value={email}
               />
@@ -171,7 +152,7 @@ function Resgister() {
               <button
                 type="button"
                 className="btn btn-blue text-normal"
-                onClick={signUp}
+                onClick={handleSignUp}
               >
                 Sign up
               </button>
@@ -181,15 +162,15 @@ function Resgister() {
         {isRegister && (
           <div className="col-md-7">
             <span className="text-header">Verify Account</span>
-            <div action="/action_page.php">
+            <div>
               <div className="mb-5 mt-5">
-                <label label className="text-normal" htmlFor="code">
+                <label className="text-normal" htmlFor="code">
                   Verify code
                 </label>
                 <input
                   className="text-normal text-black"
                   id="code"
-                  name="pswd"
+                  name="code"
                   onChange={(e) => setCode(e.target.value)}
                   value={code}
                 />
@@ -202,7 +183,7 @@ function Resgister() {
               <div className="login-footer">
                 <button
                   className="btn btn-blue text-normal"
-                  onClick={confirmSignUp}
+                  onClick={handleConfirmSignUp}
                 >
                   Submit
                 </button>

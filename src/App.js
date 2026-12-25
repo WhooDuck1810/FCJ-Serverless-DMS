@@ -1,7 +1,11 @@
 import { useRef, useState, useEffect } from "react";
 import "./App.css";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
-// import { useNavigate } from "react-router-dom";
+import {
+  BrowserRouter as Router,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 import Menu from "./component/Menu/Menu";
 import Start from "./component/Home/Start";
 import Home from "./component/Home/Home";
@@ -13,19 +17,13 @@ import MyProfile from "./component/Profile/MyProfile";
 import UpdateProfile from "./component/Profile/UpdateProfile";
 import Document from "./component/Document/Document";
 import DocumentDetail from "./component/Document/DocumentDetail";
-//import TableDemo from "./component/Home/TableDemo"
+import { getSignedInUser } from "./common/user";
 
-import { Amplify, Auth } from "aws-amplify";
+import { Amplify } from "aws-amplify";
+// Written by "npx ampx sandbox" or by the Amplify build, see README.md
 import outputs from "./amplify_outputs.json";
 
-Amplify.configure({
-  Auth: {
-    region: outputs.auth.aws_region,
-    userPoolId: outputs.auth.user_pool_id,
-    userPoolWebClientId: outputs.auth.user_pool_client_id,
-    identityPoolId: outputs.auth.identity_pool_id,
-  }
-});
+Amplify.configure(outputs);
 
 function App() {
   // Get element menu-toggle and col-menu
@@ -40,34 +38,20 @@ function App() {
   });
   const [currentUser, setCurrentUser] = useState();
   const [checkAuthen, setCheckAuthen] = useState(false);
+  // True until we know if somebody is signed in, so that no wrong page shows up
+  const [isLoading, setIsLoading] = useState(true);
 
   // Check if user logged or not
   useEffect(() => {
-    let signinedUser = {
-      username: "",
-      id: "",
-      identityId: ""
-    }
-    Auth.currentSession()
-      .then((data) => {
-        setCheckAuthen(true)
-        signinedUser.username = data.idToken.payload["preferred_username"] || data.idToken.payload["cognito:username"]
-        signinedUser.id       = data.idToken.payload["sub"]
-      })
-      .catch((err) => {return});
-      
-    Auth.currentUserCredentials() 
-      .then((data) => {
-        if (data.accessKeyId){
-          signinedUser.identityId =  data.identityId
-        }
-        else {
-          return
+    getSignedInUser()
+      .then((user) => {
+        if (user) {
+          setCurrentUser(user);
+          setCheckAuthen(true);
         }
       })
-      .catch((err) => console.log(err));
-    
-    setCurrentUser(signinedUser)
+      .catch(() => {}) // a session that cannot be renewed counts as signed out
+      .finally(() => setIsLoading(false));
   }, []);
 
   // Responsive
@@ -86,16 +70,12 @@ function App() {
     col_menu.current.classList.toggle("is-active");
   }
 
-  // User log out
-  // async function logout() {
-  //   await Auth.signOut();
-  //   setCheckAuthen(false);
-  //   navigate("/");
-  // }
+  if (isLoading) {
+    return <div className="App"></div>;
+  }
 
   return (
     <div className="App">
-      {/* <div className="row"> */}
       {!checkAuthen && (
         <Router>
           <Routes>
@@ -103,6 +83,7 @@ function App() {
             <Route exact path="/signin" element={<Login setCheckAuthen={setCheckAuthen} setCurrentUser={setCurrentUser}/>}
             ></Route>
             <Route exact path="/signup" element={<Register />}></Route>
+            <Route path="*" element={<Navigate to="/" replace />}></Route>
           </Routes>
         </Router>
       )}
@@ -123,16 +104,17 @@ function App() {
           <div className="col-content">
             <Routes>
               <Route exact path="/"         element={<Home user={currentUser} setGenInfor={setGenInfor} genInfor={genInfor}/>}></Route>
-              <Route exact path="/upload"   element={<Upload user={currentUser} genInfor={genInfor} setGenInfor={setGenInfor}/>}></Route>
-              <Route exact path="/profile"  element={<MyProfile user={currentUser} genInfor={genInfor}/>}></Route>
-              <Route exact path="/logout"   element={<Logout setCheckAuthen={setCheckAuthen} />}></Route>
-              <Route exact path="/profile/update" element={<UpdateProfile />}></Route>
-              <Route exact path="/document" element={<Document user={currentUser} genInfor={genInfor} setGenInfor={setGenInfor}/>}></Route>
+              <Route exact path="/upload"   element={<Upload />}></Route>
+              <Route exact path="/profile"  element={<MyProfile user={currentUser} genInfor={genInfor} setGenInfor={setGenInfor}/>}></Route>
+              <Route exact path="/logout"   element={<Logout setCheckAuthen={setCheckAuthen} setGenInfor={setGenInfor}/>}></Route>
+              <Route exact path="/profile/update" element={<UpdateProfile user={currentUser}/>}></Route>
+              <Route exact path="/document" element={<Document setGenInfor={setGenInfor}/>}></Route>
               <Route
                 exact
-                path="/document/detail/:name"
+                path="/document/detail/:id"
                 element={<DocumentDetail username={currentUser.username}/>}
               ></Route>
+              <Route path="*" element={<Navigate to="/" replace />}></Route>
             </Routes>
           </div>
         </Router>

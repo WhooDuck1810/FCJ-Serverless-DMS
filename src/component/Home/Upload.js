@@ -1,26 +1,31 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Storage } from "aws-amplify";
-import axios from "axios";
-import { APP_API_URL } from "../../constant";
-//import ProgressBar from "@awsui/components-react/progress-bar";
+import { v4 as uuidv4 } from "uuid";
+import { MAX_FILES, MAX_FILE_SIZE } from "../../constant";
+import { getFileType, saveDocument } from "../../common/documents";
 import { ProgressBar } from "../../common/ProgressBar";
 import "./Upload.css";
 import { filesize } from "filesize";
 
-function Upload(props) {
-  const { user, genInfor, setGenInfor } = props;
+function Upload() {
+  // Every item keeps a selected file together with its details and its tag
   const [files, setFiles] = useState([]);
-  const [fileData, setFileData] = useState([]);
-  // const [size, setSize] = useState([]);
-  const [tags, setTags] = useState([""]);
-  const [historyList, setHistoryList] = useState([]);
-  // const [visibleUpload, setVisibleUpload] = useState(true);
+  const [progress, setProgress] = useState(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const isCancelled = useRef(false);
   const inputFile = useRef(null);
   const inputFolder = useRef(null);
   const navigate = useNavigate();
 
+  // Hide the progress bar 3 seconds after the last file
+  useEffect(() => {
+    if (isUploading) return;
+    const timer = setTimeout(() => setProgress(null), 3000);
+    return () => clearTimeout(timer);
+  }, [isUploading]);
+
   const backPage = () => {
+    isCancelled.current = true;
     navigate("/");
   };
 
@@ -34,174 +39,88 @@ function Upload(props) {
   };
 
   const onChangeFiles = (event) => {
-    const inputFiles = event.target.files;
-    const arrFiles = Array.from(inputFiles);
-    let newFiles = [];
-    let newSize = [];
-    console.log(inputFiles);
+    const newFiles = [];
+    const bigFiles = [];
 
-    arrFiles.map((file) => {
-      let item = {};
-      let folder = "";
-      if (file.name !== ".DS_Store") {
-        if (file.webkitRelativePath) {
-          folder = file.webkitRelativePath.replace(file.name, "");
-        }
-        let fileType = file.name.split(".")[1];
-        // let fileSize = filesize(file.size, { base: 1, standard: "jedec" });
-        item = {
-          user_id: user.id,
-          identityId: user.identityId,
-          folder: folder,
-          file: file.name,
-          type: fileType,
-          size: file.size,
-        };
-        newFiles = [...newFiles, item];
-        newSize = [...newSize, file.size];
+    Array.from(event.target.files).forEach((file) => {
+      if (file.name === ".DS_Store") return;
+      if (file.size > MAX_FILE_SIZE) {
+        bigFiles.push(file.name);
+        return;
       }
+      newFiles.push({
+        key: uuidv4(),
+        data: file,
+        // "photos/2023/cat.jpg" -> "photos/2023/"
+        folder: (file.webkitRelativePath || "").slice(0, -file.name.length),
+        file: file.name,
+        type: getFileType(file.name),
+        size: file.size,
+        tag: "",
+      });
     });
 
+    if (bigFiles.length !== 0) {
+      const maxSize = filesize(MAX_FILE_SIZE, { base: 1, standard: "jedec" });
+      alert(`Not added, larger than ${maxSize}:\n${bigFiles.join("\n")}`);
+    }
+    if (files.length + newFiles.length > MAX_FILES) {
+      alert(`Nothing was added, the limit is ${MAX_FILES} files for 1 upload`);
+      return;
+    }
     setFiles([...newFiles, ...files]);
-    setFileData([...arrFiles, ...fileData]);
-    // setSize([...size, ...newSize]);
   };
 
   const handleUploadFiles = async (event) => {
     event.preventDefault();
-    if (fileData.length === 0) {
+    if (files.length === 0) {
       return;
     }
-    let fileUpdateTag = files;
-    let totalSizeFile = genInfor.size;
-    let totalUploadedFiles = genInfor.amount;
 
-    if (tags.length !== 0) {
-      tags.map((tag, index) => {
-        let file = files[index];
-        file.tag = tag;
-        fileUpdateTag[index] = file;
-      });
-
-      setFiles(fileUpdateTag);
-    }
-
-    let i;
-    let progressBar = [];
+    setIsUploading(true);
     try {
-      for (i = 0; i < fileData.length; i++) {
-        progressBar[0] = progressBarFactory(files[i]);
+      for (const item of files) {
+        if (isCancelled.current) break;
 
-        await Storage.put(fileData[i].name, fileData[i], {
-          progressCallback: progressBar[0],
-          level: "protected",
-        })
-
-        // Write document information to DynamoDB
-        // const response = await axios({
-        //   method: "post",
-        //   url: `${APP_API_URL}/docs`,
-        //   data: files[i],
-        // });
-
-        totalSizeFile += fileData[i].size;
-        totalUploadedFiles += 1;
+        setProgress({ item, percentage: 0, status: "in-progress" });
+        await saveDocument(item, ({ transferredBytes }) => {
+          const percentage = Math.round((transferredBytes / (item.size || 1)) * 100);
+          setProgress({ item, percentage, status: "in-progress" });
+        });
+        setProgress({ item, percentage: 100, status: "success" });
+        // Files that are not uploaded yet stay in the list to try again
+        setFiles((items) => items.filter(({ key }) => key !== item.key));
       }
-    } catch {
-      alert("Error occured while upload the documents");
-    } finally {
-      // Write general information to DynamoDB
-      // const response = await axios({
-      //   method: "post",
-      //   url: `${APP_API_URL}/docs/${user.id}/gen`,
-      //   data: {
-      //     size: totalSizeFile,
-      //     amount: totalUploadedFiles
-      //   },
-      // });
+    } catch (error) {
+      alert(`Error occured while upload the documents. ${error.message}`);
     }
-    setFiles([]);
-    // When you finish uploading, all items should be removed from the upload list
-    setFileData([]);
-    // setSize([]);
-    setGenInfor({
-      size: totalSizeFile,
-      amount: totalUploadedFiles
-    })
-    setTimeout(() => {
-      setHistoryList([]);
-    }, 3000);
+    setIsUploading(false);
   };
 
-  const setTagFile = (index, value) => {
-    setTags((prevTags) => {
-      const result = [...prevTags];
-      result[index] = value;
-      return result;
-    });
-    console.log(tags);
+  const setTagFile = (key, tag) => {
+    setFiles((items) =>
+      items.map((item) => (item.key === key ? { ...item, tag } : item))
+    );
   };
 
-  function progressBarFactory(fileObject) {
-    let localHistory = historyList;
-    const id = 0;
-    localHistory[0] = {
-      id: id,
-      percentage: 0,
-      filename: fileObject.file,
-      filetype: fileObject.type,
-      filesize: fileObject.size,
-      status: "in-progress",
-    };
-    setHistoryList(localHistory);
-    return (progress) => {
-      let tempHistory = historyList.slice();
-      const percentage = Math.round((progress.loaded / progress.total) * 100);
-      tempHistory[id].percentage = percentage;
-      if (percentage === 100) {
-        tempHistory[id]["status"] = "success";
-      }
-      setHistoryList(tempHistory);
-    };
-  }
-
-  const List = ({ list }) => (
-    <>
-      {list.map((item) => (
-        // <ProgressBar
-        //   animated
-        //   key={item.id}
-        //   status={item.status}
-        //   value={item.percentage}
-        //   variant="standalone"
-        //   additionalInfo={item.filesize}
-        //   description={item.filetype}
-        //   label={item.filename}
-        //   className="progress-item"
-        // />
-        <ProgressBar
-          animated
-          key={item.id}
-          status={item.status}
-          percentage={item.percentage}
-          additionalInfo={item.filesize}
-          description={item.filetype}
-          label={item.filename}
-        />
-      ))}
-    </>
-  );
   return (
     <div className="upload-body">
-      {/* <div className="progress-item"> */}
-      <List list={historyList} />
-      {/* </div> */}
+      {progress && (
+        <ProgressBar
+          status={progress.status}
+          percentage={progress.percentage}
+          additionalInfo={filesize(progress.item.size, { base: 1, standard: "jedec" })}
+          description={progress.item.type}
+          label={progress.item.file}
+        />
+      )}
       <div className="title content-header">Upload files</div>
       <div className="content-body">
         <button
           type="button"
           className="btn btn-gray text-normal"
           onClick={handleSelectFolder}
+          disabled={isUploading}
         >
           Add folder
         </button>
@@ -211,6 +130,7 @@ function Upload(props) {
           webkitdirectory="true"
           mozdirectory="true"
           directory=""
+          aria-label="Choose folder"
           ref={inputFolder}
           onChange={onChangeFiles}
         />
@@ -218,15 +138,17 @@ function Upload(props) {
         <input
           id="myInput"
           type="file"
+          aria-label="Choose files"
           ref={inputFile}
           style={{ display: "none" }}
           onChange={onChangeFiles}
           multiple
         />
         <button
-          type="file"
+          type="button"
           className="btn btn-gray text-normal"
           onClick={handleSelectFiles}
+          disabled={isUploading}
         >
           Add files
         </button>
@@ -243,26 +165,26 @@ function Upload(props) {
             </div>
 
             <div className="document-table">
-              {files.length !== 0 &&
-                files.map((file, index) => {
-                  return (
-                    <div
-                      className="row-custome table-body text-normal pt-25 pb-25 mt-2"
-                      key={index}
-                    >
-                      <div className="col-3 hidden-long">{file.file}</div>
-                      <div className="col-3 hidden-long">{file.folder}</div>
-                      <div className="col-2">{filesize(file.size, { base: 1, standard: "jedec" })}</div>
-                      <div className="col">
-                        <input
-                          type="text"
-                          className="text-normal text-line"
-                          onChange={(e) => setTagFile(index, e.target.value)}
-                        ></input>
-                      </div>
-                    </div>
-                  );
-                })}
+              {files.map((item) => (
+                <div
+                  className="row-custome table-body text-normal pt-25 pb-25 mt-2"
+                  key={item.key}
+                >
+                  <div className="col-3 hidden-long">{item.file}</div>
+                  <div className="col-3 hidden-long">{item.folder}</div>
+                  <div className="col-2">{filesize(item.size, { base: 1, standard: "jedec" })}</div>
+                  <div className="col">
+                    <input
+                      type="text"
+                      className="text-normal text-line"
+                      aria-label={`Tag of ${item.file}`}
+                      onChange={(e) => setTagFile(item.key, e.target.value)}
+                      value={item.tag}
+                      disabled={isUploading}
+                    ></input>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -280,6 +202,7 @@ function Upload(props) {
           type="button"
           className="btn btn-blue text-normal"
           onClick={handleUploadFiles}
+          disabled={isUploading}
         >
           Upload
         </button>

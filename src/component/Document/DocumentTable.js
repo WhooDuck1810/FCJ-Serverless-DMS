@@ -1,10 +1,10 @@
-import React, { useEffect, useState, useRef } from "react";
-import { downloadFile } from "../../constant";
+import React from "react";
+import { downloadFile, formatDate } from "../../common/documents";
 import { filesize } from "filesize";
 
 function DocumentTable(props) {
-  const { data, user, mod, message, checkedDoc, navigateToDetailPage } = props;
-  console.log("data: ", data);
+  const { data, mod, message, deleteList, checkedDoc, navigateToDetailPage } =
+    props;
   return (
     <div className="pt-3">
       <div className="table-title">
@@ -20,25 +20,27 @@ function DocumentTable(props) {
       </div>
       <div className="document-table">
         {data.length !== 0 &&
-          data.map((item, index) => (
+          data.map((item) => (
             <div
               className="row-custome table-body text-normal pt-25 pb-25 mt-2"
-              key={index}
+              key={item.id}
             >
               <div
                 className="col-11 row-custome"
-                onClick={() => navigateToDetailPage(index)}
+                onClick={() => navigateToDetailPage(item)}
               >
                 <div className="col-4 hidden-long">
                   <input
                     className={mod !== 1 ? "non-active" : ""}
                     type="checkbox"
                     style={{ width: "10%" }}
-                    onChange={(event) => checkedDoc(index, item, event)}
+                    aria-label={`Select ${item.file}`}
+                    onChange={(event) => checkedDoc(item, event)}
+                    checked={deleteList.some((doc) => doc.id === item.id)}
                   />
                   {item.file}
                 </div>
-                <div className="col-2">{item.modified}</div>
+                <div className="col-2">{formatDate(item.updatedAt)}</div>
                 <div className="col-2 hidden-long">{item.type}</div>
                 <div className="col-1">{filesize(item.size, { base: 1, standard: "jedec" })}</div>
                 <div className="col-3 hidden-long">{item.tag}</div>
@@ -47,9 +49,9 @@ function DocumentTable(props) {
                 <div className="col down-icon">
                   <i
                     className="fa-sharp fa-solid fa-circle-down"
-                    onClick={() =>
-                      downloadFile(item.file, item.path, user.identityId)
-                    }
+                    role="button"
+                    aria-label={`Download ${item.file}`}
+                    onClick={() => downloadFile(item)}
                   ></i>
                 </div>
               </div>

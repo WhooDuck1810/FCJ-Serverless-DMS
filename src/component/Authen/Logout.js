@@ -1,21 +1,20 @@
-import { useNavigate } from "react-router-dom";
-import React, { useEffect } from "react";
-import axios from "axios";
-import { Auth } from "aws-amplify";
+import { useEffect } from "react";
+import { signOut } from "aws-amplify/auth";
 
 function Logout(props) {
-  const { setCheckAuthen } = props;
-  const navigate = useNavigate();
-  const redirectPage = () => {
-    navigate("/");
-  };
-  async function signOut() {
-    await Auth.signOut();
-    setCheckAuthen(false);
-    redirectPage();
-  }
-  signOut();
-  return ;
+  const { setCheckAuthen, setGenInfor } = props;
+
+  useEffect(() => {
+    signOut()
+      .catch(() => {})
+      .finally(() => {
+        // Do not show the numbers of this user to the next one
+        setGenInfor({ size: 0, amount: 0 });
+        setCheckAuthen(false);
+      });
+  }, [setCheckAuthen, setGenInfor]);
+
+  return null;
 }
 
 export default Logout;

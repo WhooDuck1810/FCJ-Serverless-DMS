@@ -1,33 +1,37 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Auth } from "aws-amplify";
+import { fetchMFAPreference, fetchUserAttributes } from "aws-amplify/auth";
 import { filesize } from "filesize";
+import { countDocuments, listDocuments } from "../../common/documents";
 import "./MyProfile.css";
 
 function MyProfile(props) {
-  const {genInfor} = props
-  const [myProfile, setMyProfile] = React.useState({});
+  const { user, genInfor, setGenInfor } = props;
+  const [myProfile, setMyProfile] = useState({});
   const navigate = useNavigate();
   const redirectPage = () => {
-    navigate("/profile/update", {state: myProfile});
+    navigate("/profile/update");
   };
 
   useEffect(() => {
-    Auth.currentAuthenticatedUser().then((session) => {
-      console.log(session);
-      setMyProfile({
-        id: session.attributes["sub"],
-        name: session.username,
-        email: session.attributes["email"],
-        status: session.attributes["email_verified"] ? "Confirmed" : "Unconfirmed",
-        pool_id: session.pool["userPoolId"],
-        mfa: session.preferredMFA === "NOMFA" ? "－" : session.preferredMFA,
+    Promise.all([fetchUserAttributes(), fetchMFAPreference()])
+      .then(([attributes, mfa]) => {
+        setMyProfile({
+          email: attributes.email,
+          // Cognito sends the text "true" or "false"
+          status:
+            attributes.email_verified === "true" ? "Confirmed" : "Unconfirmed",
+          mfa: mfa.preferred,
+        });
       })
-    })
-    .catch((error) => {
-      console.log("error: ", error)
-    })
-  }, [])
+      .catch(() => alert("Error occured while load the profile"));
+  }, []);
+
+  useEffect(() => {
+    listDocuments()
+      .then((docs) => setGenInfor(countDocuments(docs)))
+      .catch(() => alert("Error occured while load the documents"));
+  }, [setGenInfor]);
 
   const handleChangeProfile = (e) => {
     redirectPage();
@@ -51,7 +55,7 @@ function MyProfile(props) {
               </label>
               <br />
               <span className="text-normal text-line">
-                {myProfile.name}
+                {user.username}
               </span>
             </div>
             <div className="infor-item">
@@ -60,7 +64,7 @@ function MyProfile(props) {
               </label>
               <br />
               <span className="text-normal text-line">
-                {myProfile.id}
+                {user.id}
               </span>
             </div>
             <div className="infor-item">
@@ -93,7 +97,7 @@ function MyProfile(props) {
                 MFA methods
               </label>
               <br />
-              <span className="text-normal text-line">{myProfile.mfaMethod}－</span>
+              <span className="text-normal text-line">{myProfile.mfa || "－"}</span>
             </div>
             <div className="infor-item">
               <label className="text-normal text-line text-black">

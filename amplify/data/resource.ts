@@ -1,17 +1,23 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 
-/*== STEP 1 ===============================================================
-The section below creates a Todo database table with a "content" field. Try
-adding a new "isDone" field as a boolean. The authorization rule below
-specifies that any unauthenticated user can "create", "read", "update", 
-and "delete" any "Todo" records.
-=========================================================================*/
+/**
+ * One record per uploaded file. A user can only create, read and delete their
+ * own records. The app never edits a record, so update is not allowed.
+ * Because of that the "owners may reassign ownership" warning that Amplify
+ * prints does not apply here.
+ * @see https://docs.amplify.aws/react/build-a-backend/data/
+ */
 const schema = a.schema({
-  Todo: a
+  Document: a
     .model({
-      content: a.string(),
+      file: a.string().required(), // file name
+      folder: a.string(), // folder the file was picked from, if any
+      type: a.string(), // file extension
+      size: a.integer().required(), // bytes
+      tag: a.string(),
+      path: a.string().required(), // where the file is in the storage bucket
     })
-    .authorization((allow) => [allow.guest()]),
+    .authorization((allow) => [allow.owner().to(['create', 'read', 'delete'])]),
 });
 
 export type Schema = ClientSchema<typeof schema>;
@@ -19,35 +25,6 @@ export type Schema = ClientSchema<typeof schema>;
 export const data = defineData({
   schema,
   authorizationModes: {
-    defaultAuthorizationMode: 'identityPool',
+    defaultAuthorizationMode: 'userPool',
   },
 });
-
-/*== STEP 2 ===============================================================
-Go to your frontend source code. From your client-side code, generate a
-Data client to make CRUDL requests to your table. (THIS SNIPPET WILL ONLY
-WORK IN THE FRONTEND CODE FILE.)
-
-Using JavaScript or Next.js React Server Components, Middleware, Server 
-Actions or Pages Router? Review how to generate Data clients for those use
-cases: https://docs.amplify.aws/gen2/build-a-backend/data/connect-to-API/
-=========================================================================*/
-
-/*
-"use client"
-import { generateClient } from "aws-amplify/data";
-import type { Schema } from "@/amplify/data/resource";
-
-const client = generateClient<Schema>() // use this Data client for CRUDL requests
-*/
-
-/*== STEP 3 ===============================================================
-Fetch records from the database and use them in your frontend component.
-(THIS SNIPPET WILL ONLY WORK IN THE FRONTEND CODE FILE.)
-=========================================================================*/
-
-/* For example, in a React component, you can use this snippet in your
-  function's RETURN statement */
-// const { data: todos } = await client.models.Todo.list()
-
-// return <ul>{todos.map(todo => <li key={todo.id}>{todo.content}</li>)}</ul>
