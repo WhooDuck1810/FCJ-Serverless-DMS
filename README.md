@@ -1,70 +1,85 @@
-# Getting Started with Create React App
+# FCJ Document Management System
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A personal document store on AWS. Users sign up with their email, upload files, tag them, search them by name, type or tag, download them and delete them. Everybody only sees their own files.
 
-## Available Scripts
+The first version (2023) was built for the AWS First Cloud Journey workshop with API Gateway, Lambda, DynamoDB and OpenSearch. That backend no longer exists. This version runs on AWS Amplify Gen 2.
 
-In the project directory, you can run:
+## How it works
 
-### `npm start`
+| Part | Where | What it is |
+| --- | --- | --- |
+| Frontend | `src/` | React 18 (Create React App) with `aws-amplify` v6 |
+| Sign-in | `amplify/auth` | Amazon Cognito: sign-in with email, the username is only shown on screen |
+| Files | `amplify/storage` | Amazon S3 bucket, one folder per user |
+| File details | `amplify/data` | AWS AppSync API with one DynamoDB table, `Document` |
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+Deploying creates these resources, plus the IAM roles, helper Lambda functions and helper buckets that Amplify needs. They can cost money once you are outside the free tier.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+A file is stored at `documents/<identity id>/<random id>/<file name>`. The bucket policy of a signed-in user only covers their own `documents/<identity id>/` folder, and the API only returns records to their owner.
 
-### `npm test`
+### Rules of the app
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+- Every upload is a new document. Two files with the same name are both kept, each with its own date. Nothing is overwritten.
+- One upload takes at most 80 files of at most 5 MB (5,242,880 bytes) each. Larger files are left out, and a selection that goes over 80 files is not added.
+- Used storage and amount of files are added up from the list of documents.
+- Deleting a document deletes the file first and then its record.
+- A new email address is used only after the code sent to it is entered.
+- A password needs at least 8 characters with upper case, lower case, a digit and a symbol.
 
-### `npm run build`
+## Setup
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+You need Node.js 20.6 or newer (20.x, 22 or later) and an AWS account with credentials on your machine, see [Configure AWS for local development](https://docs.amplify.aws/react/start/account-setup/).
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+```bash
+npm ci
+npx ampx sandbox --outputs-out-dir src
+```
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+`ampx sandbox` deploys a private copy of the backend to your account and keeps running to follow your changes. It writes `src/amplify_outputs.json`, which tells the app where the backend is. The file is ignored by git, and the app does not start or build without it.
 
-### `npm run eject`
+In a second terminal:
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+```bash
+npm start
+```
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+The app opens at http://localhost:3000. Remove the sandbox with `npx ampx sandbox delete` when you are done.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+`.npmrc` turns on `legacy-peer-deps`, because `react-scripts` 5 asks for TypeScript 4 and the Amplify backend needs TypeScript 5. Without it `npm ci` fails.
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+## Tests and build
 
-## Learn More
+```bash
+npm test -- --watchAll=false
+npm run build
+npx tsc --noEmit -p amplify
+```
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+The tests replace Amplify with fakes, so they need no AWS account and no `amplify_outputs.json`. The last command checks the types of the backend.
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+## Deploy
 
-### Code Splitting
+`amplify.yml` is the build file for AWS Amplify Hosting. When a branch is connected there, every push to it is deployed:
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+1. Backend: `npx ampx pipeline-deploy` creates or updates the backend of that branch, and `amplify_outputs.json` is copied to `src/`.
+2. Frontend: `npm run build`, and the `build/` folder is published.
 
-### Analyzing the Bundle Size
+Addresses such as `/document` only open directly with this rule under **Hosting > Rewrites and redirects** in the Amplify console:
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+```json
+[
+  {
+    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>",
+    "status": "200",
+    "target": "/index.html",
+    "condition": null
+  }
+]
+```
 
-### Making a Progressive Web App
+## Known limits
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- The 80 files and 5 MB limits are checked in the browser only.
+- The search runs in the browser on the loaded list, and loading the list reads the whole `Document` table. That is fine for a demo, not for many users.
+- Deleting a sandbox or the backend of a branch also deletes the stored files.
+- Files from the 2023 version are not moved over.
